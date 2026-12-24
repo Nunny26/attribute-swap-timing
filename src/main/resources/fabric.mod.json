@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "attributeswaptiming",
+  "version": "${version}",
+  "name": "Attribute Swap Timing",
+  "description": "Shows how close your hotbar swap was to a perfect attribute swap, in ticks and milliseconds.",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "dev.swaptiming.AttributeSwapTiming"
+    ]
+  },
+  "mixins": [
+    "attributeswaptiming.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.17.3",
+    "minecraft": "1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}

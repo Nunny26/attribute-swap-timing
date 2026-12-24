@@ -1,0 +1,18 @@
+# Gradle
+.gradle/
+build/
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+
+# Minecraft
+run/
+
+# IDE
+.idea/
+.vscode/
+.settings/
+bin/
+out/
+.classpath
+.project
+*.iml
