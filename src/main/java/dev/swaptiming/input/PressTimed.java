@@ -5,4 +5,7 @@ public interface PressTimed {
 	void swaptiming$stampPress(long nanos);
 
 	long swaptiming$pressNanos();
+
+	/** Whether a press is waiting for the game to act on it. */
+	boolean swaptiming$isWaiting();
 }

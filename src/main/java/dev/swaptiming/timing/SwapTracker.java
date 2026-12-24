@@ -16,6 +16,7 @@ import java.util.Optional;
  */
 public final class SwapTracker {
 	private final long windowNanos;
+	private final long lungeWindowNanos;
 
 	private int tick;
 	private boolean insideTick;
@@ -24,8 +25,9 @@ public final class SwapTracker {
 	private Attack lastAttack;
 	private Attack lastMiss;
 
-	public SwapTracker(long windowMs) {
+	public SwapTracker(long windowMs, long lungeWindowMs) {
 		this.windowNanos = windowMs * 1_000_000L;
+		this.lungeWindowNanos = lungeWindowMs * 1_000_000L;
 	}
 
 	public void startTick() {
@@ -41,7 +43,7 @@ public final class SwapTracker {
 	public void slotChanged(int slot, long inputNanos) {
 		// Scrolling happens between ticks, and the game acts on it in the tick that follows.
 		int appliedTick = insideTick ? tick : tick + 1;
-		pendingChange = new SlotChange(slot, appliedTick, inputNanos);
+		pendingChange = new SlotChange(slot, appliedTick, inputNanos, false);
 	}
 
 	/** The slot packet is being sent. */
@@ -56,6 +58,11 @@ public final class SwapTracker {
 		}
 
 		lastSwap = new Swap(type, change.appliedTick, tick, change.inputNanos);
+
+		if (change.refused) {
+			lastSwap.closest = 0;
+		}
+
 		Attack attack = attackMeantFor(lastSwap);
 
 		if (attack == null || attack.tick >= lastSwap.appliedTick) {
@@ -91,8 +98,39 @@ public final class SwapTracker {
 		lastMiss = new Attack(tick, false, inputNanos);
 	}
 
-	/** Whether the held item was selected in this very tick, so an attack now is not too early. */
-	public boolean swappedThisTick() {
+	/**
+	 * A stab with a Lunge spear is being sent.
+	 *
+	 * @param rechargeTicks how long after the slot packet the server accepts a stab on the spear's own charge
+	 */
+	public Optional<SwapTiming> lungeSent(int rechargeTicks, long inputNanos) {
+		if (lastSwap != null && tick - lastSwap.sentTick >= rechargeTicks) {
+			// A normal lunge, not a badly timed swap.
+			lastSwap = null;
+		}
+
+		return attackSent(false, inputNanos);
+	}
+
+	/**
+	 * Call when the client refuses an attack, before {@link #attackRefused}. Returns true when the swap happened in this
+	 * very tick, so its timing was right and something else is to blame. Such a swap is not graded again.
+	 */
+	public boolean refusedDespiteTiming() {
+		if (!swappedThisTick()) {
+			return false;
+		}
+
+		if (pendingChange != null) {
+			pendingChange = new SlotChange(pendingChange.slot, pendingChange.appliedTick, pendingChange.inputNanos, true);
+		} else {
+			lastSwap.closest = 0;
+		}
+
+		return true;
+	}
+
+	private boolean swappedThisTick() {
 		return pendingChange != null ? pendingChange.appliedTick == tick : lastSwap != null && lastSwap.appliedTick == tick;
 	}
 
@@ -113,7 +151,9 @@ public final class SwapTracker {
 		long offsetNanos = swap.inputNanos - attack.inputNanos;
 		int distance = Math.abs(offsetTicks);
 
-		if (Math.abs(offsetNanos) > windowNanos || distance >= swap.closest || distance >= attack.closest) {
+		long window = swap.type == SwapType.LUNGE ? lungeWindowNanos : windowNanos;
+
+		if (Math.abs(offsetNanos) > window || distance >= swap.closest || distance >= attack.closest) {
 			return Optional.empty();
 		}
 
@@ -122,7 +162,7 @@ public final class SwapTracker {
 		return Optional.of(new SwapTiming(swap.type, offsetTicks, Math.round(offsetNanos / 1_000_000.0)));
 	}
 
-	private record SlotChange(int slot, int appliedTick, long inputNanos) {
+	private record SlotChange(int slot, int appliedTick, long inputNanos, boolean refused) {
 	}
 
 	private static final class Swap {

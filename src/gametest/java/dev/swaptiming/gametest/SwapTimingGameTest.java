@@ -211,6 +211,58 @@ public class SwapTimingGameTest implements FabricClientGameTest {
 			lungeSwap();
 		});
 		checkLunge("lunge swap after the update arrived", TOTEM, "Perfect Lunge Swap (0 ticks /", 1, this::lungeSwap);
+
+		// Far outside the normal 200ms window.
+		checkLunge("lunge spear 10 ticks early", TOTEM, "Lunge Too Early (-10 ticks /", 0, () -> {
+			tapAndTick(hotbar(LUNGE_SPEAR));
+			context.waitTicks(9);
+			tapAndTick(attack());
+		});
+		checkLunge("lunge spear 10 ticks late", TOTEM, "Lunge Too Slow (+10 ticks /", 0, () -> {
+			tapAndTick(attack());
+			context.waitTicks(9);
+			tapAndTick(hotbar(LUNGE_SPEAR));
+		});
+		checkLunge("click while the spear recharges", TOTEM, "Lunge Not Charged (7 ticks left)", 1, () -> {
+			lungeSwap();
+			context.waitTicks(12);
+			tapAndTick(attack());
+		});
+
+		// The server accepts an iron spear's own charge 15 ticks after the slot packet, which leaves one tick after the key.
+		checkLunge("last tick the server rejects", TOTEM, "Lunge Too Early (-14 ticks /", 0, () -> lungeWithoutClientCheck(14));
+		checkLunge("first tick the server accepts", TOTEM, "", 1, () -> lungeWithoutClientCheck(15));
+
+		checkBlockedLunges();
+	}
+
+	/** Perfectly timed, but the game does not lunge. */
+	private void checkBlockedLunges() {
+		server.runCommand("item replace entity @a weapon.offhand with shield");
+		checkLunge("lunge while blocking with a shield", TOTEM, "No Lunge (using an item)", 0, () -> {
+			context.getInput().holdKey(options -> options.keyUse);
+			context.waitTicks(2);
+			lungeSwap();
+			context.getInput().releaseKey(options -> options.keyUse);
+		});
+		server.runCommand("item replace entity @a weapon.offhand with air");
+
+		server.runCommand("execute at @p run setblock ~ ~ ~ water");
+		checkLunge("lunge in water", TOTEM, "- No Lunge (in water)", 0, this::lungeSwap);
+		server.runCommand("execute at @p run fill ~-9 ~ ~-9 ~9 ~ ~9 air");
+
+		server.runCommand("effect clear @a");
+		server.runOnServer(minecraft -> minecraft.getPlayerList().getPlayers().getFirst().getFoodData().setFoodLevel(6));
+		checkLunge("lunge with low food", TOTEM, "- No Lunge (low food)", 0, this::lungeSwap);
+		context.takeScreenshot("low-food");
+	}
+
+	/** Makes the client believe the spear is charged, as it can with high ping, so only the server's check is left. */
+	private void lungeWithoutClientCheck(int ticksAfterSlotPacket) {
+		tapAndTick(hotbar(LUNGE_SPEAR));
+		context.waitTicks(ticksAfterSlotPacket);
+		context.runOnClient(client -> client.player.getAttribute(Attributes.ATTACK_SPEED).setBaseValue(100));
+		tapAndTick(attack());
 	}
 
 	private void lungeSwap() {
@@ -266,7 +318,7 @@ public class SwapTimingGameTest implements FabricClientGameTest {
 
 		String actualMessage = context.computeOnClient(client -> overlayMessage(client.gui));
 		ServerHit actualHit = serverHit;
-		boolean messageOk = message.isEmpty() ? actualMessage.isEmpty() : actualMessage.startsWith(message);
+		boolean messageOk = message.isEmpty() ? actualMessage.isEmpty() : actualMessage.contains(message);
 		boolean hitOk = weapon == null
 				? actualHit == null
 				: actualHit != null && actualHit.weapon == weapon && Math.abs(actualHit.attackSpeed - attackSpeed) < 0.01;

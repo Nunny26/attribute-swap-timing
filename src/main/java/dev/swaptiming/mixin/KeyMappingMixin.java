@@ -43,4 +43,9 @@ public abstract class KeyMappingMixin implements PressTimed {
 	public long swaptiming$pressNanos() {
 		return swaptiming$pressNanos;
 	}
+
+	@Override
+	public boolean swaptiming$isWaiting() {
+		return clickCount > 0;
+	}
 }

@@ -37,12 +37,15 @@ Perfect Lunge Swap (0 ticks / 14ms)
 Lunge Too Early (-1 tick / -42ms)
 Lunge Too Slow (+2 ticks / +105ms)
 Lunge Not Charged (3 ticks left)
+No Lunge (low food)
 ```
 
-- **Not Charged:** the swap was on time, but the old item hadn't recharged, so nothing happened.
+- **Too Early / Too Slow:** tracked up to 1000ms apart, instead of the 200ms for normal swaps. Change it with `lungeWindowMs`.
+- **Not Charged:** the swap was on time but the old item hadn't recharged, or you clicked again while the spear itself was recharging.
 - **Not Charged (waiting for server):** the item is ready, but the client hasn't received its attack speed from the server yet. Higher ping makes this take longer.
+- **No Lunge:** the game blocked it. That happens at 6 food or less, in water, while riding or gliding, and while using an item such as a shield.
 
-The mod only checks timing. The game also blocks lunges in water, while riding or gliding, and at 6 food or less.
+Clicking again within half a second doesn't replace the last message with Not Charged.
 
 ## Config
 
@@ -58,6 +61,7 @@ The mod only checks timing. The game also blocks lunges in water, while riding o
 | `targetWeapons` | swords, axes, spears, mace, trident | Item IDs, or tags starting with `#` |
 | `includeAllDamageItems` | `false` | Count any item that adds attack damage |
 | `detectLungeSwaps` | `true` | Track lunge swaps |
+| `lungeWindowMs` | `1000` | Like `detectionWindowMs`, for lunge swaps |
 
 Set `minSourceAttackSpeed` to `1.5` to include sword to mace swaps.
 

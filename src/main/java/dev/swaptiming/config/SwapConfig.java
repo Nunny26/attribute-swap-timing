@@ -43,6 +43,9 @@ public final class SwapConfig {
 	/** Track swaps to a spear with Lunge from any item, even when the stab hits nothing. */
 	public boolean detectLungeSwaps = true;
 
+	/** Like detectionWindowMs, but for lunge swaps. */
+	public long lungeWindowMs = 1000;
+
 	/** Set when the file could not be read, so that saving does not wipe the player's edits. */
 	private transient boolean unreadable;
 

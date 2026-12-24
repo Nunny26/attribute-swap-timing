@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 class SwapTrackerTest {
 	private static final int WEAPON_SLOT = 1;
 
-	private final SwapTracker tracker = new SwapTracker(200);
+	private final SwapTracker tracker = new SwapTracker(200, 1000);
 
 	@Test
 	void swapAndAttackInTheSameTickIsPerfect() {
@@ -168,18 +168,62 @@ class SwapTrackerTest {
 	}
 
 	@Test
-	void swappedThisTickCoversKeysAndScrolling() {
-		tracker.slotChanged(WEAPON_SLOT, ms(0));
+	void lungeSwapsUseTheirOwnWindow() {
+		lungeKeyThenSkip(10);
 		tracker.startTick();
-		assertTrue(tracker.swappedThisTick());
-		tracker.swapSent(WEAPON_SLOT, SwapType.LUNGE);
-		assertTrue(tracker.swappedThisTick());
+		assertTiming(SwapType.LUNGE, -11, -550, tracker.attackRefused(ms(550)));
+		assertNothing(tracker.attackRefused(ms(1001)));
+	}
+
+	@Test
+	void lungeOnTheSpearsOwnChargeIsNotASwap() {
+		lungeKeyThenSkip(14);
+		tracker.startTick();
+		assertNothing(tracker.lungeSent(14, ms(750)));
+	}
+
+	@Test
+	void lungeTheServerWillRejectIsTooEarly() {
+		lungeKeyThenSkip(13);
+		tracker.startTick();
+		assertTiming(SwapType.LUNGE, -13, -700, tracker.lungeSent(14, ms(700)));
+	}
+
+	@Test
+	void swapRefusedDespiteItsTimingIsNotGradedAgain() {
+		tracker.startTick();
+		tracker.attackMissed(ms(0));
 		tracker.endTick();
 
 		tracker.startTick();
-		assertFalse(tracker.swappedThisTick());
-		tracker.slotChanged(0, ms(50));
-		assertTrue(tracker.swappedThisTick());
+		tracker.slotChanged(WEAPON_SLOT, ms(50));
+		assertTrue(tracker.refusedDespiteTiming());
+		tracker.endTick();
+
+		tracker.startTick();
+		assertNothing(tracker.swapSent(WEAPON_SLOT, SwapType.LUNGE));
+		assertFalse(tracker.refusedDespiteTiming());
+		assertNothing(tracker.attackRefused(ms(100)));
+	}
+
+	@Test
+	void scrolledSwapCanBeRefusedDespiteItsTiming() {
+		tracker.slotChanged(WEAPON_SLOT, ms(0));
+		tracker.startTick();
+		tracker.swapSent(WEAPON_SLOT, SwapType.LUNGE);
+		assertTrue(tracker.refusedDespiteTiming());
+	}
+
+	/** Leaves the tracker the given number of ticks after the tick that sent the slot packet. */
+	private void lungeKeyThenSkip(int ticks) {
+		tracker.startTick();
+		tracker.slotChanged(WEAPON_SLOT, ms(0));
+		tracker.endTick();
+
+		tracker.startTick();
+		assertNothing(tracker.swapSent(WEAPON_SLOT, SwapType.LUNGE));
+		tracker.endTick();
+		skipTicks(ticks - 1);
 	}
 
 	private void missThenSwap() {

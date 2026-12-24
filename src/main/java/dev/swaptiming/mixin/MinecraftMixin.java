@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import dev.swaptiming.SwapHooks;
+import dev.swaptiming.input.PressTimed;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
 import net.minecraft.client.player.LocalPlayer;
@@ -34,6 +35,18 @@ public abstract class MinecraftMixin {
 		if (oldSlot != slot) {
 			SwapHooks.onHotbarKey(options.keyHotbarSlots[slot], slot);
 		}
+	}
+
+	/** Vanilla throws away attack clicks while an item is in use. This is the check right before it does. */
+	@ModifyExpressionValue(
+			method = "handleKeybinds",
+			at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/LocalPlayer;isUsingItem()Z", ordinal = 0))
+	private boolean swaptiming$onUsingItem(boolean usingItem) {
+		if (usingItem && ((PressTimed) options.keyAttack).swaptiming$isWaiting()) {
+			SwapHooks.onAttackWhileUsingItem(player);
+		}
+
+		return usingItem;
 	}
 
 	/** Attacks that vanilla cancels because a spear is not charged. */
