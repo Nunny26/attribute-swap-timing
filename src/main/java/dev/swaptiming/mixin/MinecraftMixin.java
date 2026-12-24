@@ -8,6 +8,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.phys.HitResult;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -45,5 +46,17 @@ public abstract class MinecraftMixin {
 		}
 
 		return refused;
+	}
+
+	/** Clicks with anything but a spear end up here. Hits on an entity are recorded when their packet is sent. */
+	@ModifyExpressionValue(
+			method = "startAttack",
+			at = @At(value = "INVOKE", target = "Lnet/minecraft/world/phys/HitResult;getType()Lnet/minecraft/world/phys/HitResult$Type;"))
+	private HitResult.Type swaptiming$onSwing(HitResult.Type type) {
+		if (type != HitResult.Type.ENTITY) {
+			SwapHooks.onAttackMissed();
+		}
+
+		return type;
 	}
 }

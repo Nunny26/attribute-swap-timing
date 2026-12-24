@@ -1,6 +1,7 @@
 package dev.swaptiming;
 
 import dev.swaptiming.config.SwapConfig;
+import dev.swaptiming.timing.SwapType;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
@@ -16,6 +17,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ItemAttributeModifiers;
+import net.minecraft.world.item.enchantment.Enchantments;
 
 /** Decides which items can start an attribute swap and which can finish one. */
 public final class ItemRules {
@@ -23,10 +25,12 @@ public final class ItemRules {
 	private static final double BASE_ATTACK_SPEED = 4.0;
 
 	private final double minSourceAttackSpeed;
+	private final boolean detectLungeSwaps;
 	private final List<Predicate<ItemStack>> weapons = new ArrayList<>();
 
 	public ItemRules(SwapConfig config) {
 		this.minSourceAttackSpeed = config.minSourceAttackSpeed;
+		this.detectLungeSwaps = config.detectLungeSwaps;
 
 		for (String entry : config.targetWeapons) {
 			addWeapon(entry);
@@ -37,12 +41,32 @@ public final class ItemRules {
 		}
 	}
 
+	public SwapType classify(ItemStack from, ItemStack to) {
+		if (isLungeSpear(to)) {
+			return SwapType.LUNGE;
+		}
+
+		return isFastItem(from) && isTargetWeapon(to) ? SwapType.WEAPON : SwapType.NONE;
+	}
+
+	/** Always false when lunge swaps are turned off, which leaves these spears to the normal weapon rules. */
+	public boolean isLungeSpear(ItemStack stack) {
+		return detectLungeSwaps
+				&& stack.has(DataComponents.PIERCING_WEAPON)
+				&& stack.getEnchantments().keySet().stream().anyMatch(enchantment -> enchantment.is(Enchantments.LUNGE));
+	}
+
 	/** Empty hand, totem, blocks, food and anything else without a heavy attack cooldown. */
 	public boolean isFastItem(ItemStack stack) {
 		return mainHandValue(stack, Attributes.ATTACK_SPEED, BASE_ATTACK_SPEED) >= minSourceAttackSpeed;
 	}
 
-	public boolean isTargetWeapon(ItemStack stack) {
+	/** Ticks this item needs for a full attack charge. */
+	public double chargeTicks(ItemStack stack) {
+		return 20.0 / mainHandValue(stack, Attributes.ATTACK_SPEED, BASE_ATTACK_SPEED);
+	}
+
+	private boolean isTargetWeapon(ItemStack stack) {
 		return !stack.isEmpty() && weapons.stream().anyMatch(rule -> rule.test(stack));
 	}
 

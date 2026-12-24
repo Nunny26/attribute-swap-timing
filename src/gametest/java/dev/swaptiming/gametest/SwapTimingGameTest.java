@@ -29,12 +29,14 @@ public class SwapTimingGameTest implements FabricClientGameTest {
 	private static final int MACE = 1;
 	private static final int SPEAR = 2;
 	private static final int SWORD = 3;
+	private static final int LUNGE_SPEAR = 4;
 
 	private static final double HAND_SPEED = 4.0;
 	private static final double MACE_SPEED = 0.6;
 
 	private final List<String> failures = new ArrayList<>();
 	private ClientGameTestContext context;
+	private TestServerContext server;
 	private volatile ServerHit serverHit;
 
 	private record ServerHit(Item weapon, double attackSpeed) {
@@ -53,7 +55,8 @@ public class SwapTimingGameTest implements FabricClientGameTest {
 		});
 
 		try (TestSingleplayerContext world = context.worldBuilder().create()) {
-			setUp(world.getServer());
+			server = world.getServer();
+			setUp();
 
 			// The server used the hand's attributes with the mace, so these are real attribute swaps.
 			check("key and attack in the same tick", TOTEM, "Perfect Swap (0 ticks", Items.MACE, HAND_SPEED, () -> {
@@ -124,14 +127,29 @@ public class SwapTimingGameTest implements FabricClientGameTest {
 				tapAndTick(hotbar(MACE));
 			});
 
+			check("sword hit, then a lunge spear", SWORD, "", Items.IRON_SWORD, 1.6, () -> {
+				tapAndTick(attack());
+				tapAndTick(hotbar(LUNGE_SPEAR));
+			});
+
 			checkToggle();
 
-			world.getServer().runCommand("kill @e[type=iron_golem]");
+			server.runCommand("kill @e[type=iron_golem]");
 			context.waitTicks(30);
 			check("attack that hits nothing", TOTEM, "", null, 0, () -> {
 				tap(hotbar(MACE));
 				tapAndTick(attack());
 			});
+			check("missed attack, then mace", TOTEM, "", null, 0, () -> {
+				tapAndTick(attack());
+				tapAndTick(hotbar(MACE));
+			});
+			check("spear without lunge that hits nothing", TOTEM, "", null, 0, () -> {
+				tap(hotbar(SPEAR));
+				tapAndTick(attack());
+			});
+
+			checkLunge();
 		}
 
 		if (!failures.isEmpty()) {
@@ -139,15 +157,81 @@ public class SwapTimingGameTest implements FabricClientGameTest {
 		}
 	}
 
-	private void setUp(TestServerContext server) {
+	private void setUp() {
 		server.runCommand("gamemode survival @a");
 		server.runCommand("tp @a 0.5 -60 0.5 0 0");
 		server.runCommand("item replace entity @a hotbar.0 with totem_of_undying");
 		server.runCommand("item replace entity @a hotbar.1 with mace");
 		server.runCommand("item replace entity @a hotbar.2 with iron_spear");
 		server.runCommand("item replace entity @a hotbar.3 with iron_sword");
+		server.runCommand("item replace entity @a hotbar.4 with iron_spear[enchantments={lunge:3}]");
+		// Each lunge costs 3 food, and none happens at 6 or below.
+		server.runCommand("effect give @a saturation infinite 255 true");
 		server.runCommand("summon iron_golem 0.5 -60 3.7 {NoAI:1b,Health:1000f,attributes:[{id:\"max_health\",base:1000}]}");
 		context.waitTicks(40);
+	}
+
+	/** Nothing is in reach here. The spear loses 1 durability per lunge, so its damage counts them. */
+	private void checkLunge() {
+		checkLunge("totem to lunge spear in the same tick", TOTEM, "Perfect Lunge Swap (0 ticks /", 1, this::lungeSwap);
+		context.takeScreenshot("perfect-lunge");
+		checkLunge("sword to lunge spear by scrolling", SWORD, "Perfect Lunge Swap (0 ticks /", 1, () -> {
+			context.getInput().scroll(-1);
+			tapAndTick(attack());
+		});
+		checkLunge("lunge spear one tick early", TOTEM, "Lunge Too Early (-1 tick /", 0, () -> {
+			tapAndTick(hotbar(LUNGE_SPEAR));
+			tapAndTick(attack());
+		});
+		checkLunge("lunge spear one tick late", TOTEM, "Lunge Too Slow (+1 tick /", 0, () -> {
+			tapAndTick(attack());
+			tapAndTick(hotbar(LUNGE_SPEAR));
+		});
+
+		// 7 ticks after a lunge, the spear alone is still on cooldown, but a totem has recharged.
+		checkLunge("second lunge without swapping", TOTEM, "Perfect Lunge Swap (0 ticks /", 1, () -> {
+			lungeSwap();
+			context.waitTicks(6);
+			tapAndTick(attack());
+		});
+		checkLunge("second lunge with a swap", TOTEM, "Perfect Lunge Swap (0 ticks /", 2, () -> {
+			lungeSwap();
+			tapAndTick(hotbar(TOTEM));
+			context.waitTicks(5);
+			lungeSwap();
+		});
+		checkLunge("second lunge before the totem recharged", TOTEM, "Lunge Not Charged (3 ticks left)", 1, () -> {
+			lungeSwap();
+			tapAndTick(hotbar(TOTEM));
+			context.waitTicks(2);
+			lungeSwap();
+		});
+		checkLunge("attack speed update still on its way", TOTEM, "Lunge Not Charged (waiting for server)", 0, () -> {
+			context.runOnClient(client -> client.player.getAttribute(Attributes.ATTACK_SPEED).setBaseValue(0.5));
+			lungeSwap();
+		});
+		checkLunge("lunge swap after the update arrived", TOTEM, "Perfect Lunge Swap (0 ticks /", 1, this::lungeSwap);
+	}
+
+	private void lungeSwap() {
+		tap(hotbar(LUNGE_SPEAR));
+		tapAndTick(attack());
+	}
+
+	private void checkLunge(String name, int startSlot, String message, int lunges, Runnable inputs) {
+		int damageBefore = spearDamage();
+		check(name, startSlot, message, null, 0, inputs);
+		int actualLunges = spearDamage() - damageBefore;
+		LOGGER.info("[{}] {}: {} lunges, expected {}", actualLunges == lunges ? "PASS" : "FAIL", name, actualLunges, lunges);
+
+		if (actualLunges != lunges) {
+			failures.add("%s: %d lunges, expected %d".formatted(name, actualLunges, lunges));
+		}
+	}
+
+	private int spearDamage() {
+		return server.computeOnServer(minecraft ->
+				minecraft.getPlayerList().getPlayers().getFirst().getInventory().getItem(LUNGE_SPEAR).getDamageValue());
 	}
 
 	private void checkToggle() {
@@ -172,7 +256,8 @@ public class SwapTimingGameTest implements FabricClientGameTest {
 	/** @param weapon the item the server hit with, or null when the server must not see an attack */
 	private void check(String name, int startSlot, String message, Item weapon, double attackSpeed, Runnable inputs) {
 		tapAndTick(hotbar(startSlot));
-		context.waitTicks(12);
+		// Long enough to leave the 200ms window and to recharge the starting item.
+		context.waitTicks(startSlot == SWORD ? 15 : 8);
 		context.runOnClient(client -> client.gui.setOverlayMessage(Component.empty(), false));
 		serverHit = null;
 

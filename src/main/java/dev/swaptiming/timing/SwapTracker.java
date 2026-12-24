@@ -22,6 +22,7 @@ public final class SwapTracker {
 	private SlotChange pendingChange;
 	private Swap lastSwap;
 	private Attack lastAttack;
+	private Attack lastMiss;
 
 	public SwapTracker(long windowMs) {
 		this.windowNanos = windowMs * 1_000_000L;
@@ -43,28 +44,36 @@ public final class SwapTracker {
 		pendingChange = new SlotChange(slot, appliedTick, inputNanos);
 	}
 
-	/**
-	 * The slot packet is being sent.
-	 *
-	 * @param eligible whether this swap goes from a fast item to a weapon
-	 */
-	public Optional<SwapTiming> swapSent(int slot, boolean eligible) {
+	/** The slot packet is being sent. */
+	public Optional<SwapTiming> swapSent(int slot, SwapType type) {
 		SlotChange change = pendingChange;
 		pendingChange = null;
 
 		// Without a matching input the server moved the slot, not the player.
-		if (!eligible || change == null || change.slot != slot) {
+		if (type == SwapType.NONE || change == null || change.slot != slot) {
 			lastSwap = null;
 			return Optional.empty();
 		}
 
-		lastSwap = new Swap(change.appliedTick, tick, change.inputNanos);
+		lastSwap = new Swap(type, change.appliedTick, tick, change.inputNanos);
+		Attack attack = attackMeantFor(lastSwap);
 
-		if (lastAttack == null || !lastAttack.withFastItem || lastAttack.tick >= lastSwap.appliedTick) {
+		if (attack == null || attack.tick >= lastSwap.appliedTick) {
 			return Optional.empty();
 		}
 
-		return grade(lastSwap, lastAttack, lastSwap.appliedTick - lastAttack.tick);
+		return grade(lastSwap, attack, lastSwap.appliedTick - attack.tick);
+	}
+
+	/** The earlier attack that this swap may have been too slow for, or null. */
+	private Attack attackMeantFor(Swap swap) {
+		boolean missedLast = lastMiss != null && (lastAttack == null || lastMiss.tick > lastAttack.tick);
+
+		if (swap.type == SwapType.LUNGE && missedLast) {
+			return lastMiss;
+		}
+
+		return lastAttack != null && lastAttack.withFastItem ? lastAttack : null;
 	}
 
 	/**
@@ -77,12 +86,22 @@ public final class SwapTracker {
 		return lastSwap == null ? Optional.empty() : grade(lastSwap, lastAttack, lastSwap.sentTick - tick);
 	}
 
+	/** The player clicked with a normal item and hit no entity. Only lunge swaps care, since they need no target. */
+	public void attackMissed(long inputNanos) {
+		lastMiss = new Attack(tick, false, inputNanos);
+	}
+
+	/** Whether the held item was selected in this very tick, so an attack now is not too early. */
+	public boolean swappedThisTick() {
+		return pendingChange != null ? pendingChange.appliedTick == tick : lastSwap != null && lastSwap.appliedTick == tick;
+	}
+
 	/**
 	 * The client refused to attack because the held weapon was not charged. Spears do this one tick after a swap, so
 	 * they do not get the extra tick that the delayed slot packet gives other weapons.
 	 */
 	public Optional<SwapTiming> attackRefused(long inputNanos) {
-		if (lastSwap == null || pendingChange != null || lastSwap.appliedTick == tick) {
+		if (lastSwap == null || pendingChange != null || swappedThisTick()) {
 			return Optional.empty();
 		}
 
@@ -100,19 +119,21 @@ public final class SwapTracker {
 
 		swap.closest = distance;
 		attack.closest = distance;
-		return Optional.of(new SwapTiming(offsetTicks, Math.round(offsetNanos / 1_000_000.0)));
+		return Optional.of(new SwapTiming(swap.type, offsetTicks, Math.round(offsetNanos / 1_000_000.0)));
 	}
 
 	private record SlotChange(int slot, int appliedTick, long inputNanos) {
 	}
 
 	private static final class Swap {
+		private final SwapType type;
 		private final int appliedTick;
 		private final int sentTick;
 		private final long inputNanos;
 		private int closest = Integer.MAX_VALUE;
 
-		private Swap(int appliedTick, int sentTick, long inputNanos) {
+		private Swap(SwapType type, int appliedTick, int sentTick, long inputNanos) {
+			this.type = type;
 			this.appliedTick = appliedTick;
 			this.sentTick = sentTick;
 			this.inputNanos = inputNanos;

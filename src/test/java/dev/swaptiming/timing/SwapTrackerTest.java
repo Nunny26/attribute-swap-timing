@@ -1,6 +1,8 @@
 package dev.swaptiming.timing;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -14,8 +16,8 @@ class SwapTrackerTest {
 	void swapAndAttackInTheSameTickIsPerfect() {
 		tracker.startTick();
 		tracker.slotChanged(WEAPON_SLOT, ms(14));
-		assertNothing(tracker.swapSent(WEAPON_SLOT, true));
-		assertTiming(0, 14, tracker.attackSent(false, ms(0)));
+		assertNothing(tracker.swapSent(WEAPON_SLOT, SwapType.WEAPON));
+		assertTiming(SwapType.WEAPON, 0, 14, tracker.attackSent(false, ms(0)));
 	}
 
 	@Test
@@ -25,19 +27,19 @@ class SwapTrackerTest {
 		tracker.endTick();
 
 		tracker.startTick();
-		assertNothing(tracker.swapSent(WEAPON_SLOT, true));
-		assertTiming(0, -42, tracker.attackSent(false, ms(42)));
+		assertNothing(tracker.swapSent(WEAPON_SLOT, SwapType.WEAPON));
+		assertTiming(SwapType.WEAPON, 0, -42, tracker.attackSent(false, ms(42)));
 	}
 
 	@Test
 	void scrollOneTickBeforeTheAttackIsTooEarly() {
 		tracker.slotChanged(WEAPON_SLOT, ms(0));
 		tracker.startTick();
-		assertNothing(tracker.swapSent(WEAPON_SLOT, true));
+		assertNothing(tracker.swapSent(WEAPON_SLOT, SwapType.WEAPON));
 		tracker.endTick();
 
 		tracker.startTick();
-		assertTiming(-1, -42, tracker.attackSent(false, ms(42)));
+		assertTiming(SwapType.WEAPON, -1, -42, tracker.attackSent(false, ms(42)));
 	}
 
 	@Test
@@ -51,7 +53,7 @@ class SwapTrackerTest {
 		tracker.endTick();
 
 		tracker.startTick();
-		assertTiming(1, 55, tracker.swapSent(WEAPON_SLOT, true));
+		assertTiming(SwapType.WEAPON, 1, 55, tracker.swapSent(WEAPON_SLOT, SwapType.WEAPON));
 	}
 
 	@Test
@@ -62,7 +64,7 @@ class SwapTrackerTest {
 
 		tracker.slotChanged(WEAPON_SLOT, ms(20));
 		tracker.startTick();
-		assertTiming(1, 20, tracker.swapSent(WEAPON_SLOT, true));
+		assertTiming(SwapType.WEAPON, 1, 20, tracker.swapSent(WEAPON_SLOT, SwapType.WEAPON));
 	}
 
 	@Test
@@ -72,8 +74,8 @@ class SwapTrackerTest {
 		tracker.endTick();
 
 		tracker.startTick();
-		assertNothing(tracker.swapSent(WEAPON_SLOT, true));
-		assertTiming(-1, -42, tracker.attackRefused(ms(42)));
+		assertNothing(tracker.swapSent(WEAPON_SLOT, SwapType.WEAPON));
+		assertTiming(SwapType.WEAPON, -1, -42, tracker.attackRefused(ms(42)));
 	}
 
 	@Test
@@ -85,23 +87,23 @@ class SwapTrackerTest {
 		skipTicks(3);
 		tracker.slotChanged(WEAPON_SLOT, ms(201));
 		tracker.startTick();
-		assertNothing(tracker.swapSent(WEAPON_SLOT, true));
+		assertNothing(tracker.swapSent(WEAPON_SLOT, SwapType.WEAPON));
 	}
 
 	@Test
 	void ineligibleSwapsAreIgnoredAndForgetTheLastSwap() {
 		tracker.startTick();
 		tracker.slotChanged(WEAPON_SLOT, ms(0));
-		tracker.swapSent(WEAPON_SLOT, true);
+		tracker.swapSent(WEAPON_SLOT, SwapType.WEAPON);
 		tracker.slotChanged(0, ms(5));
-		assertNothing(tracker.swapSent(0, false));
+		assertNothing(tracker.swapSent(0, SwapType.NONE));
 		assertNothing(tracker.attackSent(true, ms(10)));
 	}
 
 	@Test
 	void slotChangesMadeByTheServerAreIgnored() {
 		tracker.startTick();
-		assertNothing(tracker.swapSent(WEAPON_SLOT, true));
+		assertNothing(tracker.swapSent(WEAPON_SLOT, SwapType.WEAPON));
 		assertNothing(tracker.attackSent(false, ms(0)));
 	}
 
@@ -113,7 +115,7 @@ class SwapTrackerTest {
 
 		tracker.slotChanged(WEAPON_SLOT, ms(40));
 		tracker.startTick();
-		assertNothing(tracker.swapSent(WEAPON_SLOT, true));
+		assertNothing(tracker.swapSent(WEAPON_SLOT, SwapType.WEAPON));
 	}
 
 	@Test
@@ -124,8 +126,8 @@ class SwapTrackerTest {
 
 		tracker.slotChanged(WEAPON_SLOT, ms(30));
 		tracker.startTick();
-		assertTiming(1, 30, tracker.swapSent(WEAPON_SLOT, true));
-		assertTiming(0, -10, tracker.attackSent(false, ms(40)));
+		assertTiming(SwapType.WEAPON, 1, 30, tracker.swapSent(WEAPON_SLOT, SwapType.WEAPON));
+		assertTiming(SwapType.WEAPON, 0, -10, tracker.attackSent(false, ms(40)));
 		tracker.endTick();
 
 		tracker.startTick();
@@ -134,9 +136,59 @@ class SwapTrackerTest {
 
 	@Test
 	void messagesMatchTheRequestedFormat() {
-		assertEquals("Perfect Swap (0 ticks / 14ms)", new SwapTiming(0, 14).describe(0));
-		assertEquals("Too Early (-1 tick / -42ms)", new SwapTiming(-1, -42).describe(0));
-		assertEquals("Too Slow (+2 ticks / +105ms)", new SwapTiming(2, 105).describe(0));
+		assertEquals("Perfect Swap (0 ticks / 14ms)", new SwapTiming(SwapType.WEAPON, 0, 14).describe(0));
+		assertEquals("Too Early (-1 tick / -42ms)", new SwapTiming(SwapType.WEAPON, -1, -42).describe(0));
+		assertEquals("Too Slow (+2 ticks / +105ms)", new SwapTiming(SwapType.WEAPON, 2, 105).describe(0));
+		assertEquals("Perfect Lunge Swap (0 ticks / -8ms)", new SwapTiming(SwapType.LUNGE, 0, -8).describe(0));
+		assertEquals("Lunge Too Early (-1 tick / -42ms)", new SwapTiming(SwapType.LUNGE, -1, -42).describe(0));
+		assertEquals("Lunge Too Slow (+2 ticks / +105ms)", new SwapTiming(SwapType.LUNGE, 2, 105).describe(0));
+	}
+
+	@Test
+	void clickThatHitsNothingBeforeALungeSwapIsTooSlow() {
+		missThenSwap();
+		assertTiming(SwapType.LUNGE, 1, 30, tracker.swapSent(WEAPON_SLOT, SwapType.LUNGE));
+	}
+
+	@Test
+	void clickThatHitsNothingBeforeAWeaponSwapIsIgnored() {
+		missThenSwap();
+		assertNothing(tracker.swapSent(WEAPON_SLOT, SwapType.WEAPON));
+	}
+
+	@Test
+	void hitWithASlowItemBeforeALungeSwapIsIgnored() {
+		tracker.startTick();
+		tracker.attackSent(false, ms(0));
+		tracker.endTick();
+
+		tracker.slotChanged(WEAPON_SLOT, ms(30));
+		tracker.startTick();
+		assertNothing(tracker.swapSent(WEAPON_SLOT, SwapType.LUNGE));
+	}
+
+	@Test
+	void swappedThisTickCoversKeysAndScrolling() {
+		tracker.slotChanged(WEAPON_SLOT, ms(0));
+		tracker.startTick();
+		assertTrue(tracker.swappedThisTick());
+		tracker.swapSent(WEAPON_SLOT, SwapType.LUNGE);
+		assertTrue(tracker.swappedThisTick());
+		tracker.endTick();
+
+		tracker.startTick();
+		assertFalse(tracker.swappedThisTick());
+		tracker.slotChanged(0, ms(50));
+		assertTrue(tracker.swappedThisTick());
+	}
+
+	private void missThenSwap() {
+		tracker.startTick();
+		tracker.attackMissed(ms(0));
+		tracker.endTick();
+
+		tracker.slotChanged(WEAPON_SLOT, ms(30));
+		tracker.startTick();
 	}
 
 	private void skipTicks(int count) {
@@ -150,8 +202,8 @@ class SwapTrackerTest {
 		return value * 1_000_000L;
 	}
 
-	private static void assertTiming(int ticks, long ms, Optional<SwapTiming> actual) {
-		assertEquals(Optional.of(new SwapTiming(ticks, ms)), actual);
+	private static void assertTiming(SwapType type, int ticks, long ms, Optional<SwapTiming> actual) {
+		assertEquals(Optional.of(new SwapTiming(type, ticks, ms)), actual);
 	}
 
 	private static void assertNothing(Optional<SwapTiming> actual) {

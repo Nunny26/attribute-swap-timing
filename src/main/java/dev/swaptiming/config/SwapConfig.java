@@ -40,6 +40,9 @@ public final class SwapConfig {
 	/** Also accept any item that adds attack damage in the main hand, such as tools or custom server weapons. */
 	public boolean includeAllDamageItems = false;
 
+	/** Track swaps to a spear with Lunge from any item, even when the stab hits nothing. */
+	public boolean detectLungeSwaps = true;
+
 	/** Set when the file could not be read, so that saving does not wipe the player's edits. */
 	private transient boolean unreadable;
 

@@ -25,7 +25,7 @@ public final class AttributeSwapTiming implements ClientModInitializer {
 
 		ClientTickEvents.START_CLIENT_TICK.register(minecraft -> SwapHooks.startTick());
 		ClientTickEvents.END_CLIENT_TICK.register(minecraft -> {
-			SwapHooks.endTick();
+			SwapHooks.endTick(minecraft);
 
 			while (toggleKey.consumeClick()) {
 				SwapHooks.toggle(minecraft);

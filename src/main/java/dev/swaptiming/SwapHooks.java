@@ -4,13 +4,16 @@ import dev.swaptiming.config.SwapConfig;
 import dev.swaptiming.input.PressTimed;
 import dev.swaptiming.timing.SwapTiming;
 import dev.swaptiming.timing.SwapTracker;
+import dev.swaptiming.timing.SwapType;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.PiercingWeapon;
 import net.minecraft.world.level.ClipContext;
 
@@ -19,6 +22,7 @@ public final class SwapHooks {
 	private static SwapConfig config;
 	private static ItemRules rules;
 	private static SwapTracker tracker;
+	private static ItemStack lastTickItem = ItemStack.EMPTY;
 
 	private SwapHooks() {
 	}
@@ -46,8 +50,9 @@ public final class SwapHooks {
 		tracker.startTick();
 	}
 
-	static void endTick() {
+	static void endTick(Minecraft minecraft) {
 		tracker.endTick();
+		lastTickItem = minecraft.player == null ? ItemStack.EMPTY : minecraft.player.getMainHandItem();
 	}
 
 	public static void onHotbarKey(KeyMapping key, int slot) {
@@ -59,10 +64,10 @@ public final class SwapHooks {
 	}
 
 	public static void onSlotPacket(Inventory inventory, int oldSlot, int newSlot) {
-		boolean eligible = config.enabled
-				&& rules.isFastItem(inventory.getItem(oldSlot))
-				&& rules.isTargetWeapon(inventory.getItem(newSlot));
-		tracker.swapSent(newSlot, eligible).ifPresent(SwapHooks::show);
+		SwapType type = config.enabled
+				? rules.classify(inventory.getItem(oldSlot), inventory.getItem(newSlot))
+				: SwapType.NONE;
+		tracker.swapSent(newSlot, type).ifPresent(SwapHooks::show);
 	}
 
 	public static void onAttack(Player player) {
@@ -71,17 +76,41 @@ public final class SwapHooks {
 		}
 	}
 
-	/** Spears stab along a line and the server picks the targets, so check for one here before counting the attack. */
+	public static void onAttackMissed() {
+		tracker.attackMissed(attackNanos());
+	}
+
 	public static void onStab(Player player) {
-		if (config.enabled && wouldStabEntity(player)) {
+		if (config.enabled && stabMatters(player)) {
 			onAttack(player);
 		}
 	}
 
 	public static void onAttackRefused(Player player) {
-		if (config.enabled && wouldStabEntity(player)) {
+		if (!config.enabled || !stabMatters(player)) {
+			return;
+		}
+
+		if (rules.isLungeSpear(player.getMainHandItem()) && tracker.swappedThisTick()) {
+			showNotCharged(ticksUntilCharged(player));
+		} else {
 			tracker.attackRefused(attackNanos()).ifPresent(SwapHooks::show);
 		}
+	}
+
+	/** A lunge needs no target. For other spears the server picks the targets along a line, so look for one here. */
+	private static boolean stabMatters(Player player) {
+		return rules.isLungeSpear(player.getMainHandItem()) || wouldStabEntity(player);
+	}
+
+	/**
+	 * Ticks until the item swapped from would have been charged. The player's attack speed comes from the server and
+	 * lags behind by the ping, so this uses the item's own speed. Zero or less means only that update is missing.
+	 */
+	private static int ticksUntilCharged(Player player) {
+		float needed = player.getMainHandItem().getOrDefault(DataComponents.MINIMUM_ATTACK_CHARGE, 0.0F);
+		float elapsed = player.getAttackStrengthScale(0.0F) * player.getCurrentItemAttackStrengthDelay();
+		return (int) Math.ceil(needed * rules.chargeTicks(lastTickItem) - elapsed - 0.001);
 	}
 
 	private static boolean wouldStabEntity(Player player) {
@@ -102,17 +131,21 @@ public final class SwapHooks {
 	}
 
 	private static void show(SwapTiming timing) {
-		ChatFormatting color;
+		boolean perfect = timing.verdict(config.perfectToleranceTicks) == SwapTiming.Verdict.PERFECT;
+		show(timing.describe(config.perfectToleranceTicks), perfect ? ChatFormatting.GREEN : missColor(timing.offsetTicks()));
+	}
 
-		if (timing.verdict(config.perfectToleranceTicks) == SwapTiming.Verdict.PERFECT) {
-			color = ChatFormatting.GREEN;
-		} else if (Math.abs(timing.offsetTicks()) <= config.nearMissTicks) {
-			color = ChatFormatting.YELLOW;
-		} else {
-			color = ChatFormatting.RED;
-		}
+	/** The swap was on time, but the old item had not recharged, so there was no attack. */
+	private static void showNotCharged(int ticksLeft) {
+		String reason = ticksLeft <= 0 ? "waiting for server" : ticksLeft + (ticksLeft == 1 ? " tick left" : " ticks left");
+		show("Lunge Not Charged (" + reason + ")", missColor(ticksLeft));
+	}
 
-		Component message = Component.literal(timing.describe(config.perfectToleranceTicks)).withStyle(color);
-		Minecraft.getInstance().gui.setOverlayMessage(message, false);
+	private static ChatFormatting missColor(int ticks) {
+		return Math.abs(ticks) <= config.nearMissTicks ? ChatFormatting.YELLOW : ChatFormatting.RED;
+	}
+
+	private static void show(String message, ChatFormatting color) {
+		Minecraft.getInstance().gui.setOverlayMessage(Component.literal(message).withStyle(color), false);
 	}
 }

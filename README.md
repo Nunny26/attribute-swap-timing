@@ -1,6 +1,6 @@
 # Attribute Swap Timing
 
-Client-side Fabric mod for Minecraft 1.21.11, for practicing attribute swapping. When you hit something and swap from a fast item (empty hand, totem, blocks) to a weapon, the action bar shows how far off the swap was in ticks and milliseconds.
+Client-side Fabric mod for Minecraft 1.21.11, for practicing attribute swapping. When you hit something and swap from a fast item (empty hand, totem, blocks) to a weapon, the action bar shows how far off the swap was in ticks and milliseconds. It also tracks lunge swaps.
 
 ```
 Perfect Swap (0 ticks / 14ms)
@@ -26,6 +26,24 @@ The server updates your attributes once per tick. If the slot change and the att
 
 Ticks are measured on your client. Lag can change how the server groups the packets. The ms value is only as precise as your frame time.
 
+## Lunge swaps
+
+A spear has to be fully charged to lunge. In the tick you swap, the game still checks the charge of the item you came from. So if that item is charged, swapping to a spear with Lunge and left-clicking in the same tick lunges right away. An empty hand or totem recharges in 5 ticks, a sword in 13, an iron spear in 19.
+
+Lunge swaps count from any item and don't need a target.
+
+```
+Perfect Lunge Swap (0 ticks / 14ms)
+Lunge Too Early (-1 tick / -42ms)
+Lunge Too Slow (+2 ticks / +105ms)
+Lunge Not Charged (3 ticks left)
+```
+
+- **Not Charged:** the swap was on time, but the old item hadn't recharged, so nothing happened.
+- **Not Charged (waiting for server):** the item is ready, but the client hasn't received its attack speed from the server yet. Higher ping makes this take longer.
+
+The mod only checks timing. The game also blocks lunges in water, while riding or gliding, and at 6 food or less.
+
 ## Config
 
 `config/attributeswaptiming.json`, created on first launch. To reload it in game, press the toggle key twice.
@@ -39,6 +57,7 @@ Ticks are measured on your client. Lag can change how the server groups the pack
 | `minSourceAttackSpeed` | `3.0` | Min attack speed of the item you swap from. Hand is 4.0, sword 1.6 |
 | `targetWeapons` | swords, axes, spears, mace, trident | Item IDs, or tags starting with `#` |
 | `includeAllDamageItems` | `false` | Count any item that adds attack damage |
+| `detectLungeSwaps` | `true` | Track lunge swaps |
 
 Set `minSourceAttackSpeed` to `1.5` to include sword to mace swaps.
 
